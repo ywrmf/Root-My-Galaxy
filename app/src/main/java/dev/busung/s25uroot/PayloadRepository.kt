@@ -17,12 +17,25 @@ data class VerifiedPayloads(
 
 class PayloadRepository(private val context: Context) {
     fun loadTargets(): List<TargetProfile> {
+        loadLocalManifest()?.let { return it }
         val commit = resolveMainCommit()
         val manifestBytes = downloadBytes(rawUrl(commit, "support/targets-v3.json"), MAX_MANIFEST_BYTES)
         return SupportManifest.parse(manifestBytes).targets.map { profile -> profile.copy(
             exploit = profile.exploit.copy(url = pinArtifactUrl(profile.exploit.url, commit)),
             kernelSu = profile.kernelSu.copy(url = pinArtifactUrl(profile.kernelSu.url, commit)),
         ) }
+    }
+
+    /**
+     * Offline local feed bundled in the APK assets (assets/rmg/targets-v3.json).
+     * Used for targets not yet published in the upstream feed. Artifact URLs in
+     * the local manifest use the asset:// scheme and are served from assets.
+     */
+    private fun loadLocalManifest(): List<TargetProfile>? {
+        val bytes = runCatching {
+            context.assets.open(LOCAL_MANIFEST_ASSET).use { it.readBytes() }
+        }.getOrNull() ?: return null
+        return runCatching { SupportManifest.parse(bytes).targets }.getOrNull()
     }
 
     fun resolveTarget(snapshot: DeviceSnapshot): TargetProfile = loadTargets()
@@ -59,6 +72,31 @@ class PayloadRepository(private val context: Context) {
         onProgress: (String) -> Unit,
     ): File {
         onProgress(context.getString(R.string.repo_downloading, label))
+        if (artifact.url.startsWith(ASSET_SCHEME)) {
+            val assetPath = artifact.url.removePrefix(ASSET_SCHEME)
+            context.assets.open(assetPath).use { input ->
+                var total = 0L
+                // A previous run leaves the staged artifact read-only (0444);
+                // delete it first so the rewrite cannot hit EACCES.
+                if (destination.exists()) destination.delete()
+                FileOutputStream(destination).use { output ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        require(total <= artifact.size) {
+                            context.getString(R.string.repo_size_exceeded, label)
+                        }
+                        output.write(buffer, 0, count)
+                    }
+                    output.fd.sync()
+                }
+                require(total == artifact.size) { context.getString(R.string.repo_incomplete, label) }
+            }
+            onProgress(context.getString(R.string.repo_verified, label))
+            return destination
+        }
         val temporary = File(destination.parentFile, "${destination.name}.part")
         val connection = open(artifact.url)
         require(connection.contentLengthLong == -1L || connection.contentLengthLong == artifact.size) {
@@ -141,6 +179,8 @@ class PayloadRepository(private val context: Context) {
         private const val RAW_REPOSITORY =
             "https://raw.githubusercontent.com/BuSung-dev/Root-My-Galaxy-Payloads"
         private const val MUTABLE_RAW_PREFIX = "$RAW_REPOSITORY/main/"
+        private const val LOCAL_MANIFEST_ASSET = "rmg/targets-v3.json"
+        private const val ASSET_SCHEME = "asset://"
         private const val MAX_COMMIT_RESPONSE_BYTES = 16 * 1024
         private const val MAX_MANIFEST_BYTES = 256 * 1024
     }

@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 3,
+  "payloads": [
+    {
+      "payloadId": "gts9p-X810ZCS6EZF1",
+      "displayName": "Galaxy Tab S9+ SM-X810 (China) | Kernel 5.15.189 (X810ZCS6EZF1)",
+      "models": [
+        "SM-X810"
+      ],
+      "kernelVersions": [
+        "5.15.189"
+      ],
+      "requiresFreshP0Session": true,
+      "exploit": {
+        "url": "asset://rmg/cve-2026-43499-app.so",
+        "size": 133080
+      },
+      "kernelsu": {
+        "url": "asset://rmg/ksud-s25u-kdp",
+        "size": 7967192
+      }
+    }
+  ]
+}
